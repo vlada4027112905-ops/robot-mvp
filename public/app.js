@@ -23,6 +23,12 @@
     x == null || Number.isNaN(x)
       ? '—'
       : Number(x).toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const avgNum = (arr) => {
+    const vals = (arr || []).filter((x) => Number.isFinite(x));
+    return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+  };
+  const pct = (v, d = 0) => `${fmt((v || 0) * 100, d)}%`;
+  const storageUsed = (p) => KIND.reduce((a, K) => a + (p?.kinds?.[K.k] || 0), 0);
 
   const typeKey = (p) => (p ? `${p.color}|${p.handles ? 1 : 0}` : '');
   const typeName = (p) => (p ? `${COLOR_RU[p.color] || p.color}${p.handles ? ', с ручками' : ', без ручек'}` : '—');
@@ -417,6 +423,139 @@
       `<span><i style="background:${css('--emerald')}"></i>продано</span>`;
   }
 
+  function overviewDerived() {
+    const s = data?.stats || {};
+    const series = data?.series || [];
+    const last = series[series.length - 1] || {};
+    const cap = Math.max(1, data?.capacity || 1);
+    const fills = series.map((p) => storageUsed(p));
+    const avgFill = avgNum(fills);
+    const peakFill = fills.length ? Math.max(...fills) : 0;
+    const robotPeak = series.length ? Math.max(...series.map((p) => p.kinds?.robot || 0)) : 0;
+    const avgBusyMachines = avgNum(
+      series.map((p) => Object.values(p.busyUntil || {}).filter((v) => v != null && v > p.t).length)
+    );
+    const curBusyMachines = Object.values(last.busyUntil || {}).filter((v) => v != null && v > (last.t ?? 0)).length;
+    const readyNow = (last.buyers || []).filter((b) => b.cd == null || b.cd <= (last.t ?? 0)).length;
+    const offerConv = s.offers ? s.sold / s.offers : 0;
+    const sellThrough = s.produced ? s.sold / s.produced : 0;
+    const avgUtil = avgNum(Object.values(data?.util || {}));
+    const salesPer100 = s.sold * 100 / Math.max(1, (data?.t ?? 0) + 1);
+    const revenuePerTick = s.revenue / Math.max(1, (data?.t ?? 0) + 1);
+    const win = Math.min(25, Math.max(1, series.length - 1));
+    const base = series.length > win ? series[series.length - 1 - win] : series[0] || {};
+    const recentSold = Math.max(0, (last.sold || 0) - (base.sold || 0));
+    const recentProduced = Math.max(0, (last.produced || 0) - (base.produced || 0));
+    return {
+      avgFill,
+      peakFill,
+      robotPeak,
+      avgBusyMachines,
+      curBusyMachines,
+      readyNow,
+      offerConv,
+      sellThrough,
+      avgUtil,
+      salesPer100,
+      revenuePerTick,
+      recentSold,
+      recentProduced,
+      avgFillRatio: avgFill / cap,
+      peakFillRatio: peakFill / cap,
+      curFill: storageUsed(last),
+      cap,
+      buyersCount: (last.buyers || []).length,
+      machineCount: (data?.machines || []).length,
+    };
+  }
+
+  function heroPanels() {
+    const d = overviewDerived();
+    const s = data.stats || {};
+    const profit = data.finish?.profit ?? data.series[data.series.length - 1]?.cash ?? 0;
+    const statusEl = $('heroStatus');
+    if (statusEl) {
+      statusEl.textContent = `${data.source === 'local' ? 'локальная симуляция' : 'arena/' + data.mode} · ${data.done ? 'finish' : 'live'}`;
+    }
+
+    const summaryEl = $('heroSummary');
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <div class="hero-main">
+          <div class="hero-profit">
+            <div class="lbl">Текущий финансовый результат</div>
+            <div class="val">${fmt(profit, 1)}</div>
+            <div class="sub mono">run: ${data.runId || '—'}<br>такт ${fmt(data.t)} / ${fmt(data.horizon)} · продано ${fmt(s.sold)} из ${fmt(s.produced)}</div>
+          </div>
+          <div class="hero-facts">
+            <div class="fact-card">
+              <div class="f-label">Конверсия офферов</div>
+              <div class="f-value">${pct(d.offerConv)}</div>
+              <div class="f-sub mono">продаж ${fmt(s.sold)} / офферов ${fmt(s.offers)}</div>
+            </div>
+            <div class="fact-card">
+              <div class="f-label">Темп продаж</div>
+              <div class="f-value">${fmt(d.salesPer100, 1)}</div>
+              <div class="f-sub mono">роботов на 100 тактов</div>
+            </div>
+            <div class="fact-card">
+              <div class="f-label">Склад под нагрузкой</div>
+              <div class="f-value">${pct(d.avgFillRatio)}</div>
+              <div class="f-sub mono">пик ${fmt(d.peakFill, 0)} / ${fmt(d.cap, 0)} ячеек</div>
+            </div>
+            <div class="fact-card">
+              <div class="f-label">Загрузка станков</div>
+              <div class="f-value">${pct(d.avgUtil)}</div>
+              <div class="f-sub mono">сейчас активно ${fmt(d.curBusyMachines)} / ${fmt(d.machineCount)}</div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    const insights = [];
+    if (d.offerConv >= 0.8) {
+      insights.push(['✓', 'Офферы с высокой отдачей', `Покупатели принимают ${pct(d.offerConv)} предложений. Линия продаж работает уверенно и без лишних отказов.`]);
+    } else if (d.offerConv >= 0.6) {
+      insights.push(['≈', 'Нормальная конверсия', `Конверсия офферов ${pct(d.offerConv)}. Стратегия продаёт стабильно, но ещё есть запас по качеству предложений.`]);
+    } else {
+      insights.push(['!', 'Есть потери на переговорах', `Конверсия офферов всего ${pct(d.offerConv)}. Стоит внимательнее смотреть на minPrice и выбор покупателя.`]);
+    }
+
+    if (d.peakFillRatio >= 0.85) {
+      insights.push(['⚠', 'Склад близок к переполнению', `Пиковая занятость достигала ${fmt(d.peakFill)} из ${fmt(d.cap)} ячеек. Быстрые продажи особенно важны, чтобы не терять поставки.`]);
+    } else if (d.avgFillRatio <= 0.45) {
+      insights.push(['○', 'Запас по складу комфортный', `Средняя занятость склада ${pct(d.avgFillRatio)}. Это даёт больше свободы для производства и экспериментов с ассортиментом.`]);
+    } else {
+      insights.push(['↔', 'Склад используется плотно', `Средняя занятость склада ${pct(d.avgFillRatio)}, пик ${fmt(d.peakFill)} из ${fmt(d.cap)}. Баланс нормальный, но за пиками стоит следить.`]);
+    }
+
+    if (d.avgUtil >= 0.72) {
+      insights.push(['▣', 'Цех загружен интенсивно', `Средняя загрузка станков ${pct(d.avgUtil)}. Производство работает почти без простоев.`]);
+    } else if (d.avgUtil >= 0.5) {
+      insights.push(['□', 'Умеренная загрузка производства', `Средняя загрузка станков ${pct(d.avgUtil)}. Есть резерв для наращивания выпуска.`]);
+    } else {
+      insights.push(['…', 'Много простоев в цехе', `Средняя загрузка станков ${pct(d.avgUtil)}. Возможно, спрос или логика запуска операций ограничивают выпуск.`]);
+    }
+
+    if (d.buyersCount) {
+      const readyText = `${fmt(d.readyNow)} из ${fmt(d.buyersCount)} покупателей готовы прямо сейчас`;
+      const trendText = d.recentSold >= d.recentProduced
+        ? `За последние ~${Math.min(25, Math.max(1, (data?.series || []).length - 1))} тактов продажи не отстают от выпуска: ${fmt(d.recentSold)} против ${fmt(d.recentProduced)}.`
+        : `За последние ~${Math.min(25, Math.max(1, (data?.series || []).length - 1))} тактов выпуск опережает продажи: ${fmt(d.recentProduced)} против ${fmt(d.recentSold)}.`;
+      insights.push(['⌚', 'Текущее окно спроса', `${readyText}. ${trendText}`]);
+    }
+
+    const insightsEl = $('heroInsights');
+    if (insightsEl) {
+      insightsEl.innerHTML = `<div class="insight-list">${insights
+        .map(
+          ([icon, title, text]) =>
+            `<div class="insight-item"><div class="insight-icon">${icon}</div><div class="insight-copy"><strong>${title}</strong><span>${text}</span></div></div>`
+        )
+        .join('')}</div>`;
+    }
+  }
+
   function kpis() {
     const s = data.stats;
     const last = data.series[data.series.length - 1] || {};
@@ -424,6 +563,9 @@
     const profit = data.finish?.profit ?? last.cash;
     const refPct = s.sold + s.refused ? Math.round((100 * s.refused) / (s.sold + s.refused)) : 0;
     const pctDone = Math.min(100, Math.round((data.t / Math.max(1, data.horizon)) * 100));
+    const d = overviewDerived();
+
+    heroPanels();
 
     $('kpis').innerHTML = `
       <div class="kpi kpi-profit">
@@ -432,16 +574,16 @@
         <div class="kpi-sub mono">${data.done ? 'смена завершена' : `такт ${data.t} / ${data.horizon} (${pctDone}%)`}</div>
       </div>
 
-      <div class="kpi kpi-produced">
-        <div class="kpi-label">Выпущено</div>
-        <div class="kpi-val">${fmt(s.produced)}</div>
-        <div class="kpi-sub mono">заготовок: ${fmt(s.accepted)}</div>
-      </div>
-
       <div class="kpi kpi-sold">
         <div class="kpi-label">Продано</div>
         <div class="kpi-val">${fmt(s.sold)}</div>
         <div class="kpi-sub mono">выручка: ${fmt(s.revenue)}</div>
+      </div>
+
+      <div class="kpi kpi-produced">
+        <div class="kpi-label">Выпущено</div>
+        <div class="kpi-val">${fmt(s.produced)}</div>
+        <div class="kpi-sub mono">заготовок: ${fmt(s.accepted)}</div>
       </div>
 
       <div class="kpi kpi-price">
@@ -449,11 +591,23 @@
         <div class="kpi-val">${fmt(avg, 1)}</div>
         <div class="kpi-sub mono">офферов: ${fmt(s.offers)}</div>
       </div>
+
+      <div class="kpi kpi-extra">
+        <div class="kpi-label">Конверсия офферов</div>
+        <div class="kpi-val">${pct(d.offerConv)}</div>
+        <div class="kpi-sub mono">отказов: ${fmt(s.refused)} (${refPct}%)</div>
+      </div>
+
+      <div class="kpi kpi-extra">
+        <div class="kpi-label">Средняя занятость склада</div>
+        <div class="kpi-val">${pct(d.avgFillRatio)}</div>
+        <div class="kpi-sub mono">пик: ${fmt(d.peakFill)} / ${fmt(d.cap)}</div>
+      </div>
     `;
 
     const chips = [
-      ['Отказы', `${fmt(s.refused)} (${refPct}%)`, s.refused > 0 && refPct >= 25],
-      ['Ошибки API', fmt(s.invalid), s.invalid > 0],
+      ['Темп продаж', `${fmt(d.salesPer100, 1)} / 100 тактов`, false],
+      ['Загрузка станков', pct(d.avgUtil), d.avgUtil < 0.45],
       ['Отклик', `${fmt(s.maxLatencyMs, 1)} / ${fmt(s.avgLatencyMs, 2)} мс`, false],
     ];
     $('subChips').innerHTML = chips
@@ -466,7 +620,7 @@
     $('bcRun').textContent = data.runId || 'нет прогона';
     $('liveDot').classList.toggle('on', !data.done);
     $('statusText').textContent = data.done ? 'Смена завершена' : 'Идёт симуляция';
-    $('statusMeta').textContent = `такт ${data.t} / ${data.horizon} · ${pctDone}%`;
+    $('statusMeta').textContent = `такт ${data.t} / ${data.horizon} · ${pctDone}% · ${fmt(d.readyNow)} / ${fmt(d.buyersCount)} покупателей готовы`;
     $('statusBar').style.width = `${pctDone}%`;
     $('navSalesBadge').textContent = String((data.sales || []).length);
   }

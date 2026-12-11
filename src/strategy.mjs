@@ -6,8 +6,10 @@ import { BuyerModel, bestThreshold } from './model.mjs';
 import { matchesTemplate, allTypes, typeKey } from './util.mjs';
 
 const DEFAULTS = {
-  holdCostPerTick: 1.5, // доплата за такт ожидания на каждое недостающее до 4 свободное место склада
-  planWaitCost: 2.5, // штраф за такт ожидания окна покупателя при выборе типа к производству
+  holdCostPerTick: 2, // доплата за такт ожидания на каждое недостающее до 4 свободное место склада
+  planWaitCost: 4, // штраф за такт ожидания окна покупателя при выборе типа к производству
+  speedCost: 3, // дополнительная цена ожидания даже при свободном складе
+  reserveDiscount: 0.9, // небольшая скидка к будущей альтернативе, чтобы не откладывать сделку
   refuseCost: 1.5, // потеря от отказа: простой покупателя
   explore: 0.5, // оптимизм при выборе типа к производству (доля std)
   maxRaw: 5, // не держать больше стольких заготовок одного вида
@@ -171,7 +173,7 @@ export class Strategy {
     ctx.free += items.length - 1;
     ctx.busy.set(machineId, true);
     ctx.slots = null;
-    this.jobs.set(machineId, { inputIds: items.map((i) => i.id), plan: plan || null });
+    this.jobs.set(machineId, { inputIds: items.map((i) => i.id), plan: plan || null, ready: ctx.t + op.duration });
   }
 
   _items(ctx, pred) {
@@ -214,21 +216,32 @@ export class Strategy {
     if (ctx.slots) return ctx.slots;
     const t = ctx.t;
     const backlog = [];
+    const D = this.opDur;
+    const endOf = (mid) => this.jobs.get(mid)?.ready ?? this.state.machines?.find(m => m.id === mid)?.busyUntil ?? t;
+    let assemblyAt = Math.max(t, ...this.role.assemble.map(a => endOf(a.m)));
     for (const it of ctx.inv.values()) {
       if (it.kind === 'robot' || (it.kind === 'body' && it.props?.color != null)) {
         const T = this._robotType(it);
-        if (T !== undefined) backlog.push(T);
+        if (T !== undefined) {
+          if (it.kind === 'robot') backlog.push({T, ready:t});
+          else { assemblyAt += D.assemble; backlog.push({T,ready:assemblyAt}); }
+        }
       }
     }
-    for (const [mid, j] of this.jobs) if (ctx.busy.get(mid) && j.plan && j.plan.typeIdx !== undefined) backlog.push(j.plan.typeIdx);
+    for (const [mid, j] of this.jobs) if (ctx.busy.get(mid) && j.plan && j.plan.typeIdx !== undefined) {
+      const role = this._roleOfMachine(mid);
+      const ready = endOf(mid) + (role === 'assemble' ? 0 : D.assemble + (role === 'handles' ? D.paint : 0));
+      backlog.push({T:j.plan.typeIdx, ready});
+    }
+    backlog.sort((a,b) => a.ready - b.ready);
     const next = new Map(this.buyers.map((b) => [b, Math.max(t, this._availAt(b, t))]));
-    for (const T of backlog) {
+    for (const {T,ready} of backlog) {
       let best = null;
       for (const b of this.buyers) {
-        const net = this._value(b, T).v - this.o.planWaitCost * (next.get(b) - t);
+        const net = this._value(b, T).v - this.o.planWaitCost * Math.max(0, next.get(b) - ready);
         if (!best || net > best.net) best = { b, net };
       }
-      if (best && best.net > 0) next.set(best.b, next.get(best.b) + this.cd);
+      if (best && best.net > 0) next.set(best.b, Math.max(ready,next.get(best.b)) + this.cd);
     }
     ctx.slots = next;
     return next;
@@ -399,7 +412,7 @@ export class Strategy {
   /** Цена такта ожидания робота: плата за хранение + давление на склад (теряются поставки). */
   _holdCost(free) {
     const base = this.cfg.storageFee?.robot ?? 0.5;
-    return base + this.o.holdCostPerTick * Math.max(0, 4 - free);
+    return base + this.o.speedCost + this.o.holdCostPerTick * Math.max(0, 4 - free);
   }
 
   /**
@@ -443,7 +456,7 @@ export class Strategy {
         const v = this._value(b2, a.x.T).v - hold * (when - t);
         if (b2 !== a.b && v > reserve) reserve = v;
       }
-      const res = this._offerTerms(a.b, a.x.T, reserve);
+      const res = this._offerTerms(a.b, a.x.T, reserve * this.o.reserveDiscount);
       if (res.gain <= 0) continue;
       ctx.cmds.push({ cmd: 'offer', buyerId: a.b, itemId: a.x.r.id, minPrice: res.minPrice });
       this.offers.set(a.x.r.id, { buyerId: a.b, minPrice: res.minPrice, t });

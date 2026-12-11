@@ -1,0 +1,22 @@
+500 old {"profit":8518.6,"sold":191,"produced":191,"refused":4,"age":1139,"immediate":42,"storage":846.2,"invalid":0,"timeouts":0}
+500 new {"profit":8098.44,"sold":191,"produced":191,"refused":5,"age":633,"immediate":66,"storage":588.1,"invalid":0,"timeouts":0}
+501 old {"profit":8022.51,"sold":185,"produced":185,"refused":2,"age":777,"immediate":42,"storage":688.2,"invalid":0,"timeouts":0}
+501 new {"profit":8403.93,"sold":185,"produced":185,"refused":2,"age":245,"immediate":99,"storage":433.9,"invalid":0,"timeouts":0}
+502 old {"profit":9421.1,"sold":193,"produced":193,"refused":6,"age":468,"immediate":58,"storage":493.1,"invalid":0,"timeouts":0}
+502 new {"profit":9524.59,"sold":193,"produced":193,"refused":4,"age":23,"immediate":180,"storage":264.4,"invalid":0,"timeouts":0}
+503 old {"profit":6320.82,"sold":188,"produced":188,"refused":3,"age":576,"immediate":64,"storage":595.2,"invalid":0,"timeouts":0}
+503 new {"profit":7505.5,"sold":189,"produced":189,"refused":1,"age":253,"immediate":91,"storage":434.3,"invalid":0,"timeouts":0}
+504 old {"profit":8121.69,"sold":190,"produced":190,"refused":6,"age":446,"immediate":81,"storage":499.2,"invalid":0,"timeouts":0}
+504 new {"profit":7278.28,"sold":188,"produced":188,"refused":5,"age":354,"immediate":69,"storage":421.4,"invalid":0,"timeouts":0}
+505 old {"profit":8148.84,"sold":193,"produced":193,"refused":4,"age":1094,"immediate":60,"storage":737.5,"invalid":0,"timeouts":0}
+505 new {"profit":8015.62,"sold":193,"produced":193,"refused":5,"age":865,"immediate":49,"storage":623.1,"invalid":0,"timeouts":0}
+506 old {"profit":8459.76,"sold":191,"produced":191,"refused":4,"age":1091,"immediate":31,"storage":811.6,"invalid":0,"timeouts":0}
+506 new {"profit":7895.84,"sold":190,"produced":190,"refused":3,"age":548,"immediate":69,"storage":566.2,"invalid":0,"timeouts":0}
+507 old {"profit":8465.74,"sold":191,"produced":191,"refused":1,"age":1039,"immediate":40,"storage":823.9,"invalid":0,"timeouts":0}
+507 new {"profit":9387.81,"sold":191,"produced":191,"refused":1,"age":417,"immediate":60,"storage":472.4,"invalid":0,"timeouts":0}
+508 old {"profit":8539.57,"sold":195,"produced":195,"refused":5,"age":594,"immediate":44,"storage":617.7,"invalid":0,"timeouts":0}
+508 new {"profit":8679.12,"sold":195,"produced":195,"refused":3,"age":150,"immediate":120,"storage":418.3,"invalid":0,"timeouts":0}
+509 old {"profit":9065.84,"sold":195,"produced":195,"refused":3,"age":1171,"immediate":38,"storage":876.1,"invalid":0,"timeouts":0}
+509 new {"profit":8428.96,"sold":195,"produced":195,"refused":2,"age":828,"immediate":77,"storage":694.8,"invalid":0,"timeouts":0}
+old {"profit":8308.447,"sold":191.2,"produced":191.2,"refused":3.8,"age":4.3906903765690375,"immediate":0.2615062761506276,"storage":698.87,"invalid":0,"timeouts":0}
+new {"profit":8321.809,"sold":191,"produced":191,"refused":3.1,"age":2.2596858638743456,"immediate":0.4607329842931937,"storage":491.68999999999994,"invalid":0,"timeouts":0}
