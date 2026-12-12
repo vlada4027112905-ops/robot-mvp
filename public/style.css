@@ -1263,3 +1263,32 @@ html,body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif; font-size:1
 @media(min-width:1181px){
  .masthead{height:64px}.container{padding:16px 32px 22px;gap:12px}.commandbar{padding:11px 16px}.field select,.field input,.btn-primary{height:34px}.contextline{min-height:21px}.timeline-bar{padding:4px 0}.view{gap:12px}.section-head h1{font-size:28px}.eyebrow{margin-bottom:3px}.cash-panel{padding:16px 22px 10px}.profit-line{margin-bottom:10px}.profit-number{font-size:53px}.cash-panel .card-head{padding-top:8px;margin-bottom:0}.cash-panel canvas{height:190px}.metrics-panel{padding:15px 20px}.kpi-grid .kpi{padding:9px 0}.detail-strip{gap:9px 10px;padding-top:10px}.charts-grid{gap:12px}.charts-grid .card{padding:12px 15px 8px}.charts-grid .card-head{min-height:38px}.charts-grid canvas{height:150px}.overview-grid{gap:12px}
 }
+
+/* Neutral graphite / slate palette */
+:root, :root[data-theme="light"] {
+  --bg:#f4f5f7; --surface:#ffffff; --surface-2:#eef0f3; --surface-hover:#f7f8fa;
+  --border:#dfe3e9; --border-strong:#c6ccd6; --grid:#e8ebf0;
+  --text:#202630; --text-2:#495464; --text-3:#616d7e;
+  --ink:#242d3a; --ink-text:#ffffff;
+  --accent:#394d68; --accent-text:#ffffff; --accent-hover:#283a53;
+  --emerald:#28765f; --emerald-bg:#e9f4ef; --emerald-border:#c4dfd3;
+  --blue:#41678f; --blue-bg:#eaf1f8; --blue-border:#c6d7e8; --cobalt:#41678f;
+  --amber:#94641d; --amber-bg:#faf2e2; --amber-border:#ead5a9;
+  --red:#b0444d; --red-bg:#faecee; --red-border:#edc9ce; --signal:#b0444d;
+  --s1:#52779d; --s2:#ac8046; --s3:#588778; --s4:#555b73;
+}
+:root[data-theme="dark"] {
+  --bg:#15171b; --surface:#1e2127; --surface-2:#262a31; --surface-hover:#2c3038;
+  --border:#363b44; --border-strong:#4d5562; --grid:#343a44;
+  --text:#edf0f4; --text-2:#b8c0cc; --text-3:#9ba6b7;
+  --ink:#e4e9f1; --ink-text:#171a20;
+  --accent:#aebfd8; --accent-text:#182434; --accent-hover:#c4d2e6;
+  --emerald:#80b8a4; --emerald-bg:#243b34; --emerald-border:#3e5b50;
+  --blue:#91b3da; --blue-bg:#27374b; --blue-border:#455a73; --cobalt:#91b3da;
+  --amber:#d7b17b; --amber-bg:#3a3125; --amber-border:#5b4b36;
+  --red:#e29ba0; --red-bg:#402a30; --red-border:#65414a; --signal:#e29ba0;
+  --s1:#8ca9ce; --s2:#c8a572; --s3:#80ac9c; --s4:#b4adcb;
+}
+.nav-item.active:after { background:var(--accent); }
+.btn-primary:hover { background:var(--accent-hover); color:var(--accent-text); }
+.source-note a { color:var(--blue); }
