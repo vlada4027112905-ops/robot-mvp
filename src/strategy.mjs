@@ -1,4 +1,4 @@
-// Стратегия Bayes + Lookahead DP (v2).
+// Стратегия «Байесовский планировщик».
 // Один экземпляр на прогон (runId). Методы: start(msg), event(req) -> {commands}, finish(msg).
 // Подробное описание — в STRATEGY.md.
 
@@ -7,20 +7,16 @@ import { matchesTemplate, allTypes, typeKey } from './util.mjs';
 
 const DEFAULTS = {
   holdCostPerTick: 2, // доплата за такт ожидания на каждое недостающее до 4 свободное место склада
-  planWaitCost: 1.7, // штраф за такт ожидания окна покупателя при выборе типа к производству
-  speedCost: 1.5, // дополнительная цена ожидания даже при свободном складе
-  reserveDiscount: 0.85, // небольшая скидка к будущей альтернативе, чтобы не откладывать сделку
+  planWaitCost: 4, // штраф за такт ожидания окна покупателя при выборе типа к производству
+  speedCost: 3, // дополнительная цена ожидания даже при свободном складе
+  reserveDiscount: 0.9, // небольшая скидка к будущей альтернативе, чтобы не откладывать сделку
   refuseCost: 1.5, // потеря от отказа: простой покупателя
-  explore: 0.8,
-  lookahead: 5,
-  futureDiscount: 0.95,
-  delayCost: 3, // штраф за дополнительную задержку производства
+  explore: 0.5, // оптимизм при выборе типа к производству (доля std)
   maxRaw: 5, // не держать больше стольких заготовок одного вида
   maxBodiesUnpainted: 2,
   maxBodiesPainted: 3,
   rawImbalance: 3,
-  noise: 0.023,
-  outsideWeight: 0.003,
+  noise: 0.025,
 };
 
 export class Strategy {
@@ -39,7 +35,7 @@ export class Strategy {
     this.types = types;
     this.typeIdx = new Map(types.map((ty, i) => [typeKey(ty, names), i]));
     this.models = new Map(
-      this.buyers.map((b) => [b, new BuyerModel({ types, attrNames: names, priceCeiling: msg.priceCeiling ?? 100, noise: this.o.noise, outsideWeight: this.o.outsideWeight })]),
+      this.buyers.map((b) => [b, new BuyerModel({ types, attrNames: names, priceCeiling: msg.priceCeiling ?? 100, noise: this.o.noise })]),
     );
     this._parseMachines(msg.machines || []);
     this.myCd = new Map(); // buyerId -> такт, с которого снова доступен (по нашим предложениям)
@@ -47,7 +43,6 @@ export class Strategy {
     this.jobs = new Map(); // machineId -> { inputIds, plan }
     this.offers = new Map(); // itemId -> { buyerId, minPrice, t }
     this.stats = { invalid: 0, invalidReasons: {}, offers: 0, sold: 0, refused: 0, revenue: 0, events: 0 };
-    this._vcache = new Map();
     this.sales = []; // журнал продаж/отказов
     return { ok: true };
   }
@@ -109,6 +104,7 @@ export class Strategy {
     const t = req.t;
     this.t = t;
     this.state = req.state;
+    this._vcache = new Map();
     this.stats.events++;
     for (const r of req.report || []) {
       if (!r.ok) {
@@ -154,7 +150,6 @@ export class Strategy {
     if (ev.reason === 'cooldown') return; // о цене ничего не узнали
     const model = this.models.get(ev.buyerId);
     if (!model || T === undefined) return;
-    for (let i=0;i<this.types.length;i++) this._vcache.delete(ev.buyerId+'#'+i);
     if (ev.outcome === 'sold') model.observe({ typeIdx: T, outcome: 'sold', price: ev.price });
     else model.observe({ typeIdx: T, outcome: 'refused', minPrice: off ? off.minPrice : 0 });
   }
@@ -224,27 +219,20 @@ export class Strategy {
     const D = this.opDur;
     const endOf = (mid) => this.jobs.get(mid)?.ready ?? this.state.machines?.find(m => m.id === mid)?.busyUntil ?? t;
     let assemblyAt = Math.max(t, ...this.role.assemble.map(a => endOf(a.m)));
-    const pending = [];
     for (const it of ctx.inv.values()) {
       if (it.kind === 'robot' || (it.kind === 'body' && it.props?.color != null)) {
         const T = this._robotType(it);
         if (T !== undefined) {
           if (it.kind === 'robot') backlog.push({T, ready:t});
-          else pending.push({T, ready:t});
+          else { assemblyAt += D.assemble; backlog.push({T,ready:assemblyAt}); }
         }
       }
     }
     for (const [mid, j] of this.jobs) if (ctx.busy.get(mid) && j.plan && j.plan.typeIdx !== undefined) {
       const role = this._roleOfMachine(mid);
-      if (role === 'assemble') backlog.push({T:j.plan.typeIdx, ready:endOf(mid)});
-      else if (role === 'paint') pending.push({T:j.plan.typeIdx, ready:endOf(mid)});
+      const ready = endOf(mid) + (role === 'assemble' ? 0 : D.assemble + (role === 'handles' ? D.paint : 0));
+      backlog.push({T:j.plan.typeIdx, ready});
     }
-    pending.sort((a,b)=>a.ready-b.ready);
-    for(const job of pending) {
-      assemblyAt=Math.max(assemblyAt,job.ready)+D.assemble;
-      backlog.push({T:job.T,ready:assemblyAt});
-    }
-    ctx.assemblyTail=assemblyAt;
     backlog.sort((a,b) => a.ready - b.ready);
     const next = new Map(this.buyers.map((b) => [b, Math.max(t, this._availAt(b, t))]));
     for (const {T,ready} of backlog) {
@@ -261,57 +249,21 @@ export class Strategy {
 
   /** Выбрать тип робота (и целевого покупателя) для корпуса. handlesFixed: true/false/null. */
   _choosePlan(ctx, handlesFixed, extraDelay, plainOnly = false) {
-    const t = ctx.t, D = this.opDur, H = this.H;
-    const buyers = this.buyers;
-    const slots = this._slots(ctx);
-    const start = buyers.map(b => slots.get(b));
-    const step = Math.max(D.paint, D.assemble);
-    const wait = this.o.planWaitCost;
-    const disc = this.o.futureDiscount;
-    const future = buyers.map(b => Math.max(...this.types.map((ty, T) =>
-      this._value(b,T).v - (ty.handles === true ? this.opCost.handles : 0))));
-    const memo = new Map();
-    // Динамическое программирование: резервируем окна покупателей для будущих
-    // роботов и учитываем альтернативную стоимость каждого окна.
-    const dp = (ready, next, n) => {
-      if (n <= 0 || ready > H) return 0;
-      const offsets = next.map(x => Math.max(0, x-ready));
-      const key = `${ready}/${n}/${offsets.join(',')}`;
-      if (memo.has(key)) return memo.get(key);
-      let best = -Infinity;
-      for (let i=0;i<buyers.length;i++) {
-        const when = Math.max(ready,next[i]);
-        if (when > H) continue;
-        const value = future[i] - wait*(when-ready);
-        const ns = next.slice(); ns[i] = when + this.cd;
-        const total = value + disc*dp(ready+step,ns,n-1);
-        if (total > best) best = total;
-      }
-      if (!Number.isFinite(best)) best = 0;
-      memo.set(key,best);
-      return best;
-    };
+    const t = ctx.t;
+    const c = this._counts(ctx);
     let best = null;
-    const machineReady = list => Math.max(t,...list.map(x => this.jobs.get(x.m)?.ready ?? this.state.machines?.find(m=>m.id===x.m)?.busyUntil ?? t));
-    const paintAt = machineReady(this.role.paint), handlesAt=machineReady(this.role.handles);
-    const finishAt = (withHandles) => Math.max(ctx.assemblyTail ?? t, Math.max(paintAt,t+extraDelay,withHandles?handlesAt+D.handles:t)+D.paint)+D.assemble;
-    const baseReady = finishAt(false);
-    // Бонус исследования только для текущего решения; будущие роботы оцениваются без него.
-    const baseFuture = dp(baseReady+step,start,Math.min(this.o.lookahead, buyers.length > 4 ? 2 : 5));
-    for (let T=0;T<this.types.length;T++) {
-      const ty=this.types[T];
+    for (let T = 0; T < this.types.length; T++) {
+      const ty = this.types[T];
       if (handlesFixed === true && ty.handles !== true) continue;
       if (plainOnly && ty.handles === true) continue;
-      const needHandles=ty.handles === true && handlesFixed !== true;
-      const ready=finishAt(needHandles);
-      for (let i=0;i<buyers.length;i++) {
-        const b=buyers[i], when=Math.max(ready,start[i]);
-        if (when>H) continue;
-        const val=this._value(b,T), ns=start.slice(); ns[i]=when+this.cd;
-        const score=val.v+this.o.explore*val.std-wait*(when-ready)
-          -(needHandles?this.opCost.handles+this.o.delayCost*(ready-baseReady):0)
-          +disc*(dp(ready+step,ns,Math.min(this.o.lookahead, buyers.length > 4 ? 2 : 5))-baseFuture);
-        if (!best || score>best.score) best={score,T,buyer:b,needHandles};
+      const needHandles = ty.handles === true && handlesFixed !== true;
+      const ready = t + extraDelay + (needHandles ? this.opDur.handles : 0) + this.opDur.paint + this.opDur.assemble + this.opDur.paint * c.bodyPainted;
+      for (const b of this.buyers) {
+        const val = this._value(b, T);
+        const saleAt = Math.max(ready, this._slots(ctx).get(b));
+        if (saleAt > this.H) continue;
+        const score = val.v + this.o.explore * val.std - this.o.planWaitCost * (saleAt - ready) - (needHandles ? this.opCost.handles : 0);
+        if (!best || score > best.score) best = { score, T, buyer: b, needHandles };
       }
     }
     return best;
@@ -363,7 +315,7 @@ export class Strategy {
             // а альтернатива без ручек почти так же хороша, красим без ручек
             const alt = this._choosePlan(ctx, false, 0, true);
             const handlesBusy = this.role.handles.every((h) => ctx.busy.get(h.m));
-            if (handlesBusy && alt && alt.score >= plan.score - 10 && this.types[alt.T].handles !== true) {
+            if (handlesBusy && alt && alt.score >= plan.score - 3 && this.types[alt.T].handles !== true) {
               T = alt.T;
               buyer = alt.buyer;
             } else continue;
@@ -478,46 +430,21 @@ export class Strategy {
     const hold = this._holdCost(ctx.free);
     const next = new Map(this.buyers.map((b) => [b, Math.max(t, this._availAt(b, t))]));
     const assigned = [];
-    if (robots.length <= 8) {
-      // Exact maximum-weight matching of finished robots to future buyer slots.
-      // A bitmask records which robots were already assigned. Unused slots allowed.
-      const windows = [];
-      for (const b of this.buyers) for (let k=0;k<robots.length;k++) {
-        const when=next.get(b)+k*this.cd;
-        if (when<=this.H) windows.push({b,when});
-      }
-      windows.sort((a,b)=>a.when-b.when);
-      const size=1<<robots.length, dp=new Float64Array(size).fill(-Infinity);
-      const traces=new Array(size); dp[0]=0;
-      for (const w of windows) {
-        for (let mask=size-1;mask>=0;mask--) {
-          if (!Number.isFinite(dp[mask])) continue;
-          for (let i=0;i<robots.length;i++) if (!(mask&(1<<i))) {
-            const x=robots[i], net=this._value(w.b,x.T).v-hold*(w.when-t);
-            if (net<=0) continue;
-            const m=mask|(1<<i), score=dp[mask]+net;
-            if (score>dp[m]) {dp[m]=score;traces[m]={a:{x,...w,net},prev:traces[mask]};}
-          }
-        }
-      }
-      let best=0; for(let m=1;m<size;m++) if(dp[m]>dp[best]) best=m;
-      for(let tr=traces[best];tr;tr=tr.prev) assigned.push(tr.a);
-      for(const a of assigned) next.set(a.b,Math.max(next.get(a.b),a.when+this.cd));
-    } else {
-      const left = [...robots];
-      while (left.length) {
-        let best = null;
-        for (const x of left) for (const b of this.buyers) {
+    const left = [...robots];
+    while (left.length) {
+      let best = null;
+      for (const x of left) {
+        for (const b of this.buyers) {
           const when = next.get(b);
           if (when > this.H) continue;
           const net = this._value(b, x.T).v - hold * (when - t);
           if (!best || net > best.net) best = { x, b, when, net };
         }
-        if (!best || best.net <= 0) break;
-        assigned.push(best);
-        left.splice(left.indexOf(best.x), 1);
-        next.set(best.b, best.when + this.cd);
       }
+      if (!best || best.net <= 0) break;
+      assigned.push(best);
+      left.splice(left.indexOf(best.x), 1);
+      next.set(best.b, best.when + this.cd);
     }
     for (const a of assigned) {
       if (a.when > t) continue;

@@ -1,6 +1,6 @@
 {
   "name": "factory-robots",
-  "version": "2.0.0",
+  "version": "1.0.0",
   "type": "module",
   "private": true,
   "description": "Завод роботов: сервис-стратегия по спецификации арены v1, эмулятор и интерфейс",
@@ -8,8 +8,7 @@
     "start": "node server.mjs",
     "bench": "node cli.mjs --seeds 20",
     "test": "node test/check.mjs",
-    "compare": "node compare.mjs",
-    "bench:upgrade": "node bench-upgrade.mjs"
+    "compare": "node compare.mjs"
   },
   "engines": {
     "node": ">=18"
