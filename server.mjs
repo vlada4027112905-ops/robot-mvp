@@ -14,7 +14,7 @@ const PORT = Number(process.env.PORT || 4001);
 const TOKEN = process.env.TOKEN || '';
 const MAX_RUNS = 40;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = '1.0.0';
+const VERSION = '2.0.0';
 
 const CORS = {
   'access-control-allow-origin': '*',
